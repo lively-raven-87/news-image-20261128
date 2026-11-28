@@ -1,239 +1,244 @@
 #!/usr/bin/env python3
-"""Draw the front page for 28 November 2026 as a 1024x1024 PNG.
+"""Draw the front page for 28 November 2026 world news as a 1024x1024 PNG.
 
-Everything is drawn from scratch with Pillow primitives: no templates,
-no pasted images. Text is wrapped by measuring with the real fonts so
-nothing overflows its box.
+Layout (fresh design): masthead band, lead story with a drawn Gulf of Oman
+schematic on the right, three secondary stories in a row, an AT A GLANCE
+box, and a dark ticker strip at the foot. All facts come from the brief.
 """
-import os
+
+import textwrap
 
 from PIL import Image, ImageDraw, ImageFont
 
-W, H = 1024, 1024
-PAPER = (247, 243, 234)
-INK = (24, 24, 22)
-NAVY = (16, 32, 66)
-RED = (178, 34, 34)
-SEA = (188, 214, 232)
-LAND = (217, 196, 154)
-GREY = (90, 88, 82)
+W = 1024
+H = 1024
+PAPER = (246, 241, 227)
+INK = (25, 23, 19)
+RED = (143, 29, 29)
+SEA = (169, 200, 216)
+SAND = (227, 211, 168)
 
-FONT_DIR = "/usr/share/fonts/truetype/dejavu"
-
-
-def font(name, size):
-    return ImageFont.truetype(os.path.join(FONT_DIR, name), size)
+SERIF_B = "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf"
+SERIF = "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf"
+SANS_B = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+SANS = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
 
 
-SERIF_B = lambda s: font("DejaVuSerif-Bold.ttf", s)
-SERIF = lambda s: font("DejaVuSerif.ttf", s)
-SANS = lambda s: font("DejaVuSans.ttf", s)
-SANS_B = lambda s: font("DejaVuSans-Bold.ttf", s)
+def font(path, size):
+    return ImageFont.truetype(path, size)
 
 
-def wrap_text(canvas, text, fnt, max_w):
-    """Greedy word wrap; returns a list of lines that fit max_w."""
-    lines, cur = [], ""
-    for word in text.split():
-        trial = (cur + " " + word).strip()
-        if canvas.textlength(trial, font=fnt) <= max_w or not cur:
-            cur = trial
-        else:
-            lines.append(cur)
-            cur = word
-    if cur:
-        lines.append(cur)
-    return lines
+class Broadsheet:
+    """One-page newspaper: owns the canvas, the type scale and the rules."""
+
+    def __init__(self):
+        self.img = Image.new("RGB", (W, H), PAPER)
+        self.d = ImageDraw.Draw(self.img)
+        self.type = {
+            "masthead": font(SERIF_B, 96),
+            "headline": font(SERIF_B, 40),
+            "subhead": font(SERIF, 23),
+            "body": font(SERIF, 19),
+            "story_head": font(SERIF_B, 26),
+            "story_body": font(SERIF, 17),
+            "kicker": font(SANS_B, 18),
+            "small_kicker": font(SANS_B, 15),
+            "label": font(SANS_B, 15),
+            "ticker": font(SANS_B, 16),
+            "caption": font(SANS, 14),
+            "dateline": font(SANS_B, 16),
+        }
+
+    def wrap(self, text, key, width):
+        f = self.type[key]
+        lines = []
+        for chunk in text.split("\n"):
+            words = chunk.split()
+            cur = ""
+            for word in words:
+                trial = (cur + " " + word).strip()
+                if self.d.textlength(trial, font=f) <= width:
+                    cur = trial
+                else:
+                    if cur:
+                        lines.append(cur)
+                    cur = word
+            if cur:
+                lines.append(cur)
+        return lines
+
+    def para(self, x, y, width, text, key, leading=None, fill=INK):
+        f = self.type[key]
+        if leading is None:
+            leading = f.size + 7
+        for line in self.wrap(text, key, width):
+            self.d.text((x, y), line, font=f, fill=fill)
+            y += leading
+        return y
+
+    def rule(self, x0, y, x1, weight=2, fill=INK):
+        self.d.line([(x0, y), (x1, y)], fill=fill, width=weight)
+
+    def kicker(self, x, y, text, fill=RED):
+        self.d.text((x, y), text, font=self.type["kicker"], fill=fill)
+        return y + 26
+
+    def masthead(self):
+        d = self.d
+        d.rectangle([14, 14, W - 14, H - 14], outline=INK, width=3)
+        d.rectangle([20, 20, W - 20, H - 20], outline=INK, width=1)
+        title = "THE WORLD"
+        tw = d.textlength(title, font=self.type["masthead"])
+        d.text(((W - tw) / 2, 30), title, font=self.type["masthead"], fill=INK)
+        self.rule(28, 138, W - 28, 2)
+        d.text((28, 148), "SATURDAY, 28 NOVEMBER 2026",
+               font=self.type["dateline"], fill=INK)
+        right = "THE DAY IN FULL  ·  ONE PAGE"
+        d.text((W - 28 - d.textlength(right, font=self.type["dateline"]), 148),
+               right, font=self.type["dateline"], fill=INK)
+        self.rule(28, 176, W - 28, 4)
+
+    def gulf_panel(self, x, y, w, h):
+        """Stylised Gulf of Oman schematic: sand land, blue sea, tanker."""
+        d = self.d
+        d.rectangle([x, y, x + w, y + h], fill=SEA, outline=INK, width=2)
+        # Iran landmass, top-left corner of the panel.
+        d.polygon([(x, y), (x + 190, y), (x + 150, y + 120),
+                   (x + 60, y + 150), (x, y + 110)], fill=SAND)
+        d.text((x + 18, y + 16), "IRAN", font=self.type["label"], fill=INK)
+        d.text((x + 18, y + 38), "Bandar Abbas", font=self.type["caption"],
+               fill=INK)
+        d.ellipse([x + 96, y + 66, x + 104, y + 74], fill=RED)
+        # Strait of Hormuz, bottom-left corner, clear of other labels.
+        d.text((x + 14, y + h - 52), "Strait of", font=self.type["caption"],
+               fill=INK)
+        d.text((x + 14, y + h - 34), "Hormuz", font=self.type["caption"],
+               fill=INK)
+        d.text((x + 120, y + 150), "GULF OF", font=self.type["label"],
+               fill=(40, 60, 75))
+        d.text((x + 120, y + 170), "OMAN", font=self.type["label"],
+               fill=(40, 60, 75))
+        # Tanker mid-sea, stern struck: dark hull, red burst at the stern.
+        hx, hy = x + 130, y + 235
+        d.rectangle([hx, hy, hx + 110, hy + 22], fill=(30, 30, 32))
+        d.rectangle([hx + 70, hy - 14, hx + 86, hy], fill=(30, 30, 32))
+        burst = [(hx - 6, hy + 11), (hx - 26, hy - 4), (hx - 14, hy + 11),
+                 (hx - 26, hy + 26), (hx - 6, hy + 11)]
+        d.polygon(burst, fill=RED)
+        d.text((hx - 8, hy + 30), "Pacific Archer", font=self.type["caption"],
+               fill=INK)
+        d.text((hx - 8, hy + 48), "propulsion disabled",
+               font=self.type["caption"], fill=RED)
+
+    def stat_pair(self, x, y, w, big, small):
+        d = self.d
+        d.rectangle([x, y, x + w, y + 64], outline=INK, width=2)
+        bf = font(SERIF_B, 30)
+        d.text((x + 12, y + 6), big, font=bf, fill=RED)
+        d.text((x + 12, y + 40), small, font=self.type["caption"], fill=INK)
+
+    def lead(self):
+        x, y = 28, 192
+        y = self.kicker(x, y, "GULF OF OMAN  ·  U.S.–IRAN STANDOFF")
+        head = ("U.S. DISABLES TANKER\nRUNNING IRAN BLOCKADE\n"
+                "AS TRUMP CLAIMS VICTORY")
+        for line in head.split("\n"):
+            self.d.text((x, y), line, font=self.type["headline"], fill=INK)
+            y += 48
+        y += 6
+        # Standfirst with a red accent bar on its left.
+        self.d.rectangle([x, y + 4, x + 5, y + 92], fill=RED)
+        y = self.para(x + 16, y, 620,
+                      "CENTCOM says a precision strike on the stern of the "
+                      "Palau-flagged Pacific Archer left its propulsion "
+                      "dead — the first confirmed U.S.–Iran clash at sea.",
+                      "subhead", leading=30)
+        y += 8
+        y = self.para(x, y, 636,
+                      "The tanker had left Bandar Abbas and ignored repeated "
+                      "warnings before U.S. forces struck on Thursday. Its "
+                      "crew was unharmed.", "body", leading=26)
+        y += 6
+        y = self.para(x, y, 636,
+                      "Trump said victory over Iran was “at hand”. Kuwait "
+                      "summoned Iran’s envoy after a drone strike killed two "
+                      "Italian technicians, blamed on Iran and denied by "
+                      "Tehran.", "body", leading=26)
+        return y
+
+    def secondary(self, x, y, w, kick, head, body):
+        d = self.d
+        d.text((x, y), kick, font=self.type["small_kicker"], fill=RED)
+        y += 24
+        y = self.para(x, y, w, head, "story_head", leading=31)
+        y += 4
+        y = self.para(x, y, w, body, "story_body", leading=23)
+        return y
+
+    def glance(self, y):
+        d = self.d
+        self.rule(28, y, W - 28, 2)
+        y += 8
+        d.text((28, y), "AT A GLANCE", font=self.type["kicker"], fill=INK)
+        y += 26
+        items = [
+            "ECB: Pablo Hernández de Cos named next president, succeeding "
+            "Christine Lagarde.",
+            "Satellite images show a fast-growing underground site at "
+            "Behjatabad, Iran.",
+            "Israeli airstrikes hit Gaza, including Rafah, on Friday.",
+            "Asia rallies: Shanghai +3.7%, Nikkei +2.1%, KOSPI +4.34%.",
+        ]
+        col_w = 464
+        for i, item in enumerate(items):
+            cx = 28 + (i % 2) * (col_w + 16)
+            cy = y + (i // 2) * 46
+            d.text((cx, cy), "▪", font=self.type["body"], fill=RED)
+            self.para(cx + 18, cy, col_w - 18, item, "story_body", leading=20)
+        return y + 46 + 42
+
+    def ticker(self, y):
+        d = self.d
+        d.rectangle([28, y, W - 28, y + 46], fill=INK)
+        text = ("ALSO TODAY  ·  Mecca pact condemns Houthi attacks  ·  "
+                "Jazan hit, one killed  ·  OPEC+ due Sunday")
+        d.text((40, y + 14), text, font=self.type["ticker"], fill=PAPER)
+        return y + 46
 
 
-def para(canvas, x, y, w, text, fnt, fill=INK, leading=20):
-    lines = wrap_text(canvas, text, fnt, w)
-    for line in lines:
-        canvas.text((x, y), line, font=fnt, fill=fill)
-        y += leading
-    return y
-
-
-def kicker(canvas, x, y, text):
-    canvas.text((x, y), text, font=SANS_B(13), fill=RED)
-    return y + 20
-
-
-def headline(canvas, x, y, w, text, size=21, leading=25):
-    fnt = SERIF_B(size)
-    lines = wrap_text(canvas, text, fnt, w)
-    for line in lines:
-        canvas.text((x, y), line, font=fnt, fill=INK)
-        y += leading
-    return y
-
-
-def rule(canvas, x0, y, x1, width=2, fill=INK):
-    canvas.line([(x0, y), (x1, y)], fill=fill, width=width)
-
-
-def story(canvas, x, y, w, kick, head, body):
-    y = kicker(canvas, x, y, kick)
-    y = headline(canvas, x, y, w, head)
-    y = para(canvas, x, y + 4, w, body, SANS(14), leading=18)
-    return y
-
-
-def draw_masthead(canvas):
-    canvas.text((W // 2, 30), "THE WORLD", font=SERIF_B(64),
-                fill=NAVY, anchor="ma")
-    canvas.text((W // 2, 102), "SATURDAY, 28 NOVEMBER 2026",
-                font=SANS_B(16), fill=INK, anchor="ma")
-    rule(canvas, 36, 128, 988, width=3, fill=RED)
-
-
-def draw_lead(canvas):
-    x, w = 36, 600
-    y = kicker(canvas, x, 146, "LEAD  —  GULF OF OMAN")
-    y = headline(canvas, x, y, w,
-                 "U.S. disables tanker in Gulf of Oman", size=40, leading=46)
-    y = para(canvas, x, y + 8, w,
-             "A U.S. aircraft struck the stern of the Palau-flagged bulk "
-             "carrier Pacific Archer in the Gulf of Oman on Thursday, "
-             "disabling its propulsion after the ship sailed from Bandar "
-             "Abbas and ignored repeated warnings to break the American "
-             "naval blockade.", SANS(15), leading=20)
-    y = para(canvas, x, y + 6, w,
-             "The civilian crew was unharmed. President Trump said the "
-             "U.S. has \u201cvictory at hand\u201d over Iran, while Tehran "
-             "vowed to keep breaking through. CENTCOM says 158 ships have "
-             "been diverted and six disabled since the blockade began. "
-             "Iran\u2019s claim of warning shots at a U.S. F-16 is "
-             "unverified.", SANS(15), leading=20)
-    # stat chips
-    cy = 492
-    stats = [("158", "ships diverted"), ("6", "ships disabled"),
-             ("0", "crew harmed")]
-    bw, gap = 188, 18
-    for i, (num, lab) in enumerate(stats):
-        bx = x + i * (bw + gap)
-        canvas.rounded_rectangle([bx, cy, bx + bw, cy + 52], radius=8,
-                                 outline=NAVY, width=2)
-        canvas.text((bx + 14, cy + 5), num, font=SANS_B(22), fill=RED)
-        canvas.text((bx + 14, cy + 31), lab, font=SANS(12), fill=GREY)
-
-
-def draw_map(canvas):
-    x0, y0, x1, y1 = 660, 146, 988, 544
-    canvas.rounded_rectangle([x0, y0, x1, y1], radius=10,
-                             outline=NAVY, width=2)
-    canvas.text((x0 + 14, y0 + 10), "THE GULF \u2014 WHERE IT HAPPENED",
-                font=SANS_B(13), fill=NAVY)
-    mx0, my0, mx1, my1 = x0 + 10, y0 + 36, x1 - 10, y1 - 64
-    canvas.rectangle([mx0, my0, mx1, my1], fill=SEA)
-    # Iran: land along the top, jagged southern coast
-    canvas.polygon([(mx0, my0), (mx1, my0), (mx1, my0 + 52),
-                    (mx0 + 210, my0 + 78), (mx0 + 120, my0 + 58),
-                    (mx0, my0 + 66)], fill=LAND)
-    # Oman: wedge bottom right; U.A.E.: strip bottom left
-    canvas.polygon([(mx1 - 118, my1), (mx1, my1), (mx1, my1 - 128),
-                    (mx1 - 62, my1 - 88)], fill=LAND)
-    canvas.polygon([(mx0, my1), (mx0 + 96, my1), (mx0 + 70, my1 - 52),
-                    (mx0, my1 - 30)], fill=LAND)
-    canvas.text((mx0 + 12, my0 + 8), "IRAN", font=SANS_B(13), fill=(110, 88, 50))
-    canvas.text((mx0 + 14, my1 - 66), "GULF OF OMAN",
-                font=SANS_B(13), fill=NAVY)
-    canvas.text((mx1 - 92, my1 - 26), "OMAN", font=SANS_B(13), fill=(110, 88, 50))
-    canvas.text((mx0 + 12, my1 - 24), "U.A.E.", font=SANS_B(12), fill=(110, 88, 50))
-    # Bandar Abbas dot + label
-    canvas.ellipse([mx0 + 128, my0 + 66, mx0 + 138, my0 + 76], fill=NAVY)
-    canvas.text((mx0 + 142, my0 + 60), "Bandar Abbas",
-                font=SANS_B(12), fill=INK)
-    # Pacific Archer: red X where it was hit
-    hx, hy = mx0 + 168, my0 + 150
-    canvas.line([(hx - 9, hy - 9), (hx + 9, hy + 9)], fill=RED, width=4)
-    canvas.line([(hx - 9, hy + 9), (hx + 9, hy - 9)], fill=RED, width=4)
-    canvas.text((hx + 12, hy - 8), "Pacific Archer \u2014 hit",
-                font=SANS_B(12), fill=RED)
-    # USS Lincoln: small carrier triangle
-    lx, ly = mx0 + 238, my0 + 96
-    canvas.polygon([(lx, ly - 8), (lx + 16, ly + 6), (lx - 16, ly + 6)],
-                   fill=NAVY)
-    canvas.text((lx - 8, ly + 10), "USS Lincoln", font=SANS_B(12), fill=INK)
-    # strait label
-    canvas.text((mx0 + 150, my0 + 232), "STRAIT OF\nHORMUZ",
-                font=SANS_B(12), fill=NAVY)
-    para(canvas, x0 + 12, y1 - 52, x1 - x0 - 24,
-         "CENTCOM says the U.S. has diverted 158 ships and disabled 6 "
-         "since the blockade began.", SANS(12), fill=GREY, leading=15)
-
-
-def draw_stories(canvas):
-    rule(canvas, 36, 566, 988, width=2)
-    cols = [(36, 308), (358, 308), (680, 308)]
-    items = [
-        ("KUWAIT",
-         "Kuwait summons Iran envoy over drone strike",
-         "Kuwait called in Tehran\u2019s ambassador on 27 November over a "
-         "drone attack that killed two Italian technicians. Kuwait and "
-         "Italy blame Iran; Tehran denies it."),
-        ("JAZAN & THE RED SEA",
-         "Houthi projectile hits Aramco refinery",
-         "A Houthi projectile struck the Aramco refinery at Jazan on 26 "
-         "November, killing a Nepali worker. On 28 November the Saudi-led "
-         "coalition said it intercepted a Houthi cruise missile aimed at "
-         "Riyadh."),
-        ("MARKETS \u2014 BLACK FRIDAY",
-         "Stocks post best week since April",
-         "Dow +1.2%, S&P 500 +1.6%, Nasdaq +2.3% on Friday 27 November. "
-         "Nvidia +0.8% to $150.49. Brent closed around $95 a barrel "
-         "(WTI $83.08); OPEC+ meets Sunday."),
-        ("UKRAINE",
-         "Trump presses Putin; Kyiv owns Libya strike",
-         "Trump urged Putin to pull back military aggression in Europe. "
-         "Zelenskyy confirmed Ukraine was behind a sea-drone strike on a "
-         "Russian warship in Libya; Italy criticised it. The EU\u2019s "
-         "\u20ac45bn Ukraine loan is deadlocked."),
-        ("CENTRAL BANKS & ASIA",
-         "ECB picks de Cos; Asia jumps",
-         "The ECB named Spain\u2019s Pablo Hern\u00e1ndez de Cos as its "
-         "next president. Shanghai +3.7%, Nikkei +2.1% to 58,711, KOSPI "
-         "+4.34% on Friday 27 November."),
-        ("IRAN \u2014 SATELLITE WATCH",
-         "Underground site growing fast, report says",
-         "Satellite images show the underground Behjatabad site in Iran "
-         "expanding rapidly \u2014 four tunnel entrances active across "
-         "about 50 sq km \u2014 suspected missile storage, according to a "
-         "U.S. think-tank report."),
-    ]
-    for col_i, (cx, cw) in enumerate(cols):
-        y = 580
-        for k in range(2):
-            kick, head, body = items[col_i * 2 + k]
-            y = story(canvas, cx, y, cw, kick, head, body)
-            y += 18
-
-
-def draw_ticker(canvas):
-    canvas.rectangle([0, 922, W, 978], fill=(12, 12, 12))
-    canvas.text((W // 2, 938),
-                "DOW +1.2%  \u2022  S&P 500 +1.6%  \u2022  NASDAQ +2.3%  "
-                "\u2022  BRENT ~$95  \u2022  WTI $83.08  \u2022  NIKKEI 58,711"
-                "  \u2022  KOSPI +4.34%",
-                font=SANS_B(15), fill=(255, 214, 64), anchor="ma")
-    canvas.text((36, 988),
-                "UKMTO: armed men seized a cargo ship 64 nautical miles "
-                "south-west of Balhaf, Yemen, on Saturday morning.",
-                font=SANS(13), fill=GREY)
-
-
-def main():
-    page = Image.new("RGB", (W, H), PAPER)
-    canvas = ImageDraw.Draw(page)
-    draw_masthead(canvas)
-    draw_lead(canvas)
-    draw_map(canvas)
-    draw_stories(canvas)
-    draw_ticker(canvas)
-    out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "entry.png")
-    page.save(out, "PNG")
-    print("wrote", out, os.path.getsize(out), "bytes")
+def build(path):
+    page = Broadsheet()
+    page.masthead()
+    # Lead story on the left, Gulf schematic on the right.
+    page.gulf_panel(700, 192, 296, 300)
+    page.stat_pair(700, 504, 143, "158", "ships diverted")
+    page.stat_pair(853, 504, 143, "6", "ships disabled")
+    page.lead()
+    page.rule(28, 606, W - 28, 2)
+    col_w = 309
+    xs = [28, 357, 686]
+    page.secondary(xs[0], 622, col_w, "MARKETS",
+                   "Black Friday rally lifts Wall Street",
+                   "The Dow rose about 592 points, the S&P 500 1.6% and the "
+                   "Nasdaq 2.3%. Nvidia added 0.8% to $150.49; Brent near "
+                   "$95–$98.")
+    page.secondary(xs[1], 622, col_w, "UKRAINE",
+                   "Trump tells Putin to pull back",
+                   "Trump urged Putin to end all military aggression in "
+                   "Europe. Zelenskyy confirmed Ukraine’s sea-drone strike "
+                   "in Libya.")
+    page.secondary(xs[2], 622, col_w, "OPEC+",
+                   "OPEC+ meets Sunday as oil rattles",
+                   "The producer group gathers on 29 November with prices "
+                   "unsettled by the blockade. IndiGo resumed some Jeddah "
+                   "and Medina flights.")
+    page.glance(820)
+    page.ticker(950)
+    page.img.save(path, "PNG", optimize=True)
 
 
 if __name__ == "__main__":
-    main()
+    import os
+    out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "entry.png")
+    build(out)
+    print("wrote", out)
